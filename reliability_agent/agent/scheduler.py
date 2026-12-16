@@ -1,4 +1,4 @@
-import time, logging, signal, threading
+import time
 from datetime import datetime, timezone
 from agent.logging_content import get_logger
 from agent.metric_store import MetricsStore
@@ -10,8 +10,7 @@ from agent.config_loader import ConfigLoader
 from agent.detectors.disk_detection import DiskDetector
 
 class Scheduler:
-    def __init__(self, running, interval, window_size):
-        self.running = running
+    def __init__(self, interval, window_size):
         self.interval = interval
         self.disk = None
         self.cpu = None
@@ -50,21 +49,37 @@ class Scheduler:
         self.metric_store.add_sample(LogEvent.DISK_USAGE.value, disk_val)
         print("METRIC STORE VALUE PRINTED", LogEvent.TICK_COMPLETED.value, " ",LogEvent.TICK_DURATION.value)
 
-    def run(self, run_thread, stop_thread):
-        while not stop_thread.is_set():
-            try:
-                thread = run_thread.wait(timeout=0.5)
-                if stop_thread.is_set():
-                    break
-                if thread:
-                    run_thread.clear()
-                    self.logger.info(LogEvent.SCHEDULER_SIGNAL_RECEIVED)
+    def run(self, should_stop):
+        interval = float(self.interval)
+        if interval <= 0:
+            raise ValueError("Scheduler interval must be greater than zero")
+
+        next_run = time.monotonic()
+        try:
+            while not should_stop():
+                now = time.monotonic()
+                if now < next_run:
+                    # Check periodically so a shutdown signal is handled promptly.
+                    time.sleep(min(next_run - now, 0.1))
+                    continue
+
+                try:
+                    self.logger.info(LogEvent.COLLECTING_METRICS_STARTED)
                     self.tick_count += 1
-                    start=time.monotonic()
-                    self.run_collectors()  
+                    start = time.monotonic()
+                    self.run_collectors()
                     self.run_detectors()
-                    duration = time.monotonic()-start
-                    self.logger.info(f"Tick {self.tick_count} completed in {duration:.2f}s", extra={"duration":duration, "tick_count":self.tick_count})
-            except Exception as e:
-                self.logger.error(f"Worker crashed with error: {e}")
-        self.metric_store.print_metrics()
+                    duration = time.monotonic() - start
+                    self.logger.info(
+                        f"Tick {self.tick_count} completed in {duration:.2f}s",
+                        extra={"duration": duration, "tick_count": self.tick_count},
+                    )
+                except Exception as e:
+                    self.logger.error(f"Scheduler tick failed with error: {e}")
+
+                next_run += interval
+                now = time.monotonic()
+                if next_run <= now:
+                    next_run = now + interval
+        finally:
+            self.metric_store.print_metrics()

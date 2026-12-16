@@ -9,4 +9,3 @@
 - state.py: Stores the in-memory history, like previous metrics, trend data and cooldowns.
 
 ## Notes about Scheduler
-It runs tasks periodically using asynchronous multi-threading. Called from the main class.
