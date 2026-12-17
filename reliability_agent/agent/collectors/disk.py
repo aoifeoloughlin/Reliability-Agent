@@ -3,10 +3,12 @@ class DiskCollector:
     def __init__(self):
         self.usage_stats = []
         
-    def collect(self):
+    def collect(self):#stop adding all the values cause of the partition loop
         inode_perc = self.get_inode_perc()
         for partition in psutil.disk_partitions(all=True):
             if partition.mountpoint != '/': # the code trys to get the partition with the root
+                continue
+            if any(stat["device"] == partition.device for stat in self.usage_stats):
                 continue
             try:
                 usage = psutil.disk_usage('/')
